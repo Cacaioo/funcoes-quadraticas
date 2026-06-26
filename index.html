@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Funções Quadráticas no Plano Cartesiano</title>
+<style>
+  :root{
+    --red:#e53935;
+    --blue:#1e88e5;
+    --green:#43a047;
+    --ink:#222;
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; height:100%; }
+  body{
+    display:flex;
+    flex-direction:column;
+    height:100vh;
+    font-family:"Segoe UI", system-ui, -apple-system, Arial, sans-serif;
+    background:#f4f6f8;
+    color:var(--ink);
+    overflow:hidden;
+  }
+
+  /* ---------- Caixa de diálogo (lei de formação) ---------- */
+  header{
+    flex:none;
+    background:#ffffff;
+    border-bottom:3px solid #dfe4ea;
+    padding:10px 14px 12px;
+    box-shadow:0 2px 6px rgba(0,0,0,.06);
+  }
+  header h1{
+    font-size:18px;
+    margin:0 0 2px;
+    color:#37474f;
+  }
+  .help{
+    font-size:13px;
+    color:#607d8b;
+    margin:0 0 10px;
+  }
+  #cards{
+    display:flex;
+    flex-wrap:wrap;
+    gap:10px;
+    align-items:stretch;
+  }
+  .card{
+    border:3px solid #ccc;
+    border-radius:14px;
+    background:#fafafa;
+    padding:8px 12px;
+    min-width:260px;
+    display:flex;
+    flex-direction:column;
+    gap:6px;
+  }
+  .card-top{
+    display:flex;
+    align-items:center;
+    gap:8px;
+  }
+  .swatch{
+    width:20px;height:20px;border-radius:50%;
+    border:2px solid #fff; box-shadow:0 0 0 2px #bbb;
+    flex:none;
+  }
+  .eq{
+    font-size:20px;
+    font-weight:700;
+    flex:1;
+    white-space:nowrap;
+  }
+  .del{
+    border:none;background:#eceff1;color:#607d8b;
+    width:26px;height:26px;border-radius:50%;
+    font-size:18px;line-height:1;cursor:pointer;flex:none;
+  }
+  .del:hover{ background:#ffcdd2;color:#c62828; }
+  .coeffs{
+    display:flex;align-items:center;gap:10px;font-size:15px;
+  }
+  .coeffs label{ display:flex;align-items:center;gap:4px; font-weight:600; }
+  .coeffs input{
+    width:60px;font-size:15px;padding:3px 5px;
+    border:2px solid #cfd8dc;border-radius:8px;text-align:center;
+  }
+  .coeffs select{
+    font-size:14px;padding:3px;border:2px solid #cfd8dc;border-radius:8px;
+  }
+  .toolbar{ margin-top:10px; display:flex; gap:10px; align-items:center; }
+  .btn{
+    border:none;border-radius:10px;padding:8px 14px;font-size:14px;font-weight:600;
+    cursor:pointer;background:#37474f;color:#fff;
+  }
+  .btn:hover{ background:#263238; }
+  .btn:disabled{ background:#b0bec5;cursor:not-allowed; }
+  .btn.light{ background:#eceff1;color:#37474f; }
+  .btn.light:hover{ background:#cfd8dc; }
+  .btn.toggle.active{ background:#43a047;color:#fff;box-shadow:0 0 0 3px rgba(67,160,71,.30); }
+  .btn.toggle.active:hover{ background:#388e3c; }
+
+  /* ---------- Plano ---------- */
+  #plot-wrap{ flex:1; position:relative; background:#fff; }
+  canvas{ display:block;width:100%;height:100%; touch-action:none; cursor:grab; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>📐 Funções Quadráticas</h1>
+    <p class="help">Arraste os <b>pontos coloridos</b> (raízes, vértice e ponto onde corta o eixo y) para mudar o gráfico —
+       a lei de formação muda junto. Para mudar a <b>abertura/concavidade</b>, ligue o botão <b>↕ Remodelar</b> e arraste
+       <b>qualquer ponto</b> — vértice, raiz ou ponto do eixo y (no computador, basta segurar <b>Shift</b> ao arrastar) —
+       ou digite o valor de <b>a</b>. Você também pode editar <b>a</b>, <b>b</b> e <b>c</b>. Use a <b>roda do mouse</b> para dar zoom.</p>
+    <div id="cards"></div>
+    <div class="toolbar">
+      <button class="btn" id="addBtn">＋ Adicionar gráfico</button>
+      <button class="btn light toggle" id="remodelBtn" aria-pressed="false"
+              title="Quando ligado, arraste qualquer ponto (vértice, raiz ou ponto do eixo y) para mudar a abertura/concavidade (sem precisar do Shift)">↕ Remodelar: desligado</button>
+      <button class="btn light" id="centerBtn">🎯 Centralizar</button>
+    </div>
+  </header>
+
+  <div id="plot-wrap">
+    <canvas id="plot"></canvas>
+  </div>
+
+<script>
+(function(){
+  "use strict";
+
+  // ---------------- Cores ----------------
+  const COLORS = { red:"#e53935", blue:"#1e88e5", green:"#43a047" };
+  const COLOR_NAMES = { red:"Vermelho", blue:"Azul", green:"Verde" };
+  const COLOR_ORDER = ["red","blue","green"];
+
+  // ---------------- Estado ----------------
+  let fns = [ { a:1, b:-2, c:-3, color:"red" } ];   // até 3
+  let view = { scale:45, ox:0, oy:0 };
+  let viewInit = false;
+  let remodelMode = false;   // alavanca "Remodelar" (arrasta o vértice mudando o "a")
+
+  const canvas = document.getElementById("plot");
+  const ctx = canvas.getContext("2d");
+  const wrap = document.getElementById("plot-wrap");
+  const cardsEl = document.getElementById("cards");
+  const addBtn = document.getElementById("addBtn");
+  const centerBtn = document.getElementById("centerBtn");
+  const remodelBtn = document.getElementById("remodelBtn");
+
+  let cssW = 0, cssH = 0;
+
+  // ---------------- Utilidades numéricas ----------------
+  const round1 = v => Math.round(v*10)/10;
+
+  // mantém |a| >= 0.1 (nunca 0) e limita a inclinação; 1 casa decimal
+  function clampA(a){
+    if (!isFinite(a)) return 0.1;
+    const s = a < 0 ? -1 : 1;
+    let v = Math.abs(round1(a));
+    if (v < 0.1) v = 0.1;
+    if (v > 100) v = 100;
+    return s * v;
+  }
+
+  // Texto bonito: usa sinal de menos "−", vírgula decimal, no máximo 1 casa decimal
+  function fmt(n){
+    let r = round1(n);
+    if (Object.is(r,-0)) r = 0;
+    const mag = Math.abs(r);
+    const s = Number.isInteger(mag) ? String(mag) : mag.toFixed(1).replace(".", ",");
+    return (r < 0 ? "−" : "") + s;
+  }
+  // Para inputs (precisa de "-" comum para o parse)
+  function fmtInput(n){
+    let r = round1(n);
+    if (Object.is(r,-0)) r = 0;
+    return Number.isInteger(r) ? String(r) : r.toFixed(1);
+  }
+
+  // Lei de formação formatada
+  function eqString(fn){
+    const A = round1(fn.a), B = round1(fn.b), C = round1(fn.c);
+    let s = "f(x) = ";
+    s += (A < 0 ? "−" : "") + (Math.abs(A) === 1 ? "" : fmt(Math.abs(A))) + "x²";
+    if (B !== 0){
+      s += (B < 0 ? " − " : " + ");
+      s += (Math.abs(B) === 1 ? "" : fmt(Math.abs(B))) + "x";
+    }
+    if (C !== 0){
+      s += (C < 0 ? " − " : " + ");
+      s += fmt(Math.abs(C));
+    }
+    return s;
+  }
+
+  // Pontos críticos de uma função
+  function getPoints(fn){
+    const a = fn.a, b = fn.b, c = fn.c;
+    const pts = [];
+    const xv = -b/(2*a);
+    const yv = c - (b*b)/(4*a);
+    pts.push({ type:"vertex", x:xv, y:yv });
+    pts.push({ type:"yint", x:0, y:c });
+    const disc = b*b - 4*a*c;
+    if (disc >= 0){
+      const s = Math.sqrt(disc);
+      const r1 = (-b - s)/(2*a);
+      const r2 = (-b + s)/(2*a);
+      if (Math.abs(r1 - r2) < 1e-9){
+        pts.push({ type:"root", x:r1, y:0, partner:r1 });
+      } else {
+        pts.push({ type:"root", x:r1, y:0, partner:r2 });
+        pts.push({ type:"root", x:r2, y:0, partner:r1 });
+      }
+    }
+    return pts;
+  }
+
+  // ---------------- Transformações tela <-> mundo ----------------
+  const sx = wx => view.ox + wx*view.scale;
+  const sy = wy => view.oy - wy*view.scale;
+  const wx = px => (px - view.ox)/view.scale;
+  const wy = py => (view.oy - py)/view.scale;
+
+  // ---------------- Painel (cards) ----------------
+  let cardRefs = [];
+
+  function unusedColor(){
+    const used = new Set(fns.map(f => f.color));
+    return COLOR_ORDER.find(c => !used.has(c)) || "red";
+  }
+
+  function renderPanel(){
+    cardsEl.innerHTML = "";
+    cardRefs = [];
+    fns.forEach((fn, i) => {
+      const col = COLORS[fn.color];
+      const card = document.createElement("div");
+      card.className = "card";
+      card.style.borderColor = col;
+
+      // topo: swatch + equação + apagar
+      const top = document.createElement("div");
+      top.className = "card-top";
+
+      const sw = document.createElement("span");
+      sw.className = "swatch";
+      sw.style.background = col;
+
+      const eq = document.createElement("span");
+      eq.className = "eq";
+      eq.style.color = col;
+      eq.textContent = eqString(fn);
+
+      const del = document.createElement("button");
+      del.className = "del";
+      del.title = "Remover gráfico";
+      del.textContent = "×";
+      del.onclick = () => { fns.splice(i,1); refreshAll(); };
+      del.style.display = fns.length > 1 ? "" : "none";
+
+      top.append(sw, eq, del);
+
+      // coeficientes + cor
+      const co = document.createElement("div");
+      co.className = "coeffs";
+
+      const mkInput = (key) => {
+        const lab = document.createElement("label");
+        lab.append(document.createTextNode(key + " ="));
+        const inp = document.createElement("input");
+        inp.type = "number";
+        inp.step = "0.1";
+        inp.value = fmtInput(fn[key]);
+        inp.addEventListener("input", () => {
+          const v = parseFloat(inp.value);
+          if (!isFinite(v)) return;
+          if (key === "a" && v === 0) return;       // a não pode ser 0
+          fn[key] = v;
+          eq.textContent = eqString(fn);
+          draw();
+        });
+        inp.addEventListener("change", () => {
+          let v = round1(parseFloat(inp.value));
+          if (!isFinite(v)) v = fn[key];
+          if (key === "a" && v === 0) v = 0.1;
+          fn[key] = v;
+          inp.value = fmtInput(v);
+          eq.textContent = eqString(fn);
+          draw();
+        });
+        lab.append(inp);
+        return inp;
+      };
+
+      const inA = mkInput("a");
+      const inB = mkInput("b");
+      const inC = mkInput("c");
+
+      const sel = document.createElement("select");
+      COLOR_ORDER.forEach(c => {
+        const o = document.createElement("option");
+        o.value = c; o.textContent = COLOR_NAMES[c];
+        if (c === fn.color) o.selected = true;
+        sel.append(o);
+      });
+      sel.onchange = () => { fn.color = sel.value; refreshAll(); };
+
+      co.append(inA.parentElement, inB.parentElement, inC.parentElement, sel);
+
+      card.append(top, co);
+      cardsEl.append(card);
+
+      cardRefs.push({ eq, inA, inB, inC });
+    });
+
+    addBtn.disabled = fns.length >= 3;
+  }
+
+  // Atualiza os campos de um card após arrastar
+  function updateCard(i){
+    const r = cardRefs[i];
+    if (!r) return;
+    const fn = fns[i];
+    r.eq.textContent = eqString(fn);
+    if (document.activeElement !== r.inA) r.inA.value = fmtInput(fn.a);
+    if (document.activeElement !== r.inB) r.inB.value = fmtInput(fn.b);
+    if (document.activeElement !== r.inC) r.inC.value = fmtInput(fn.c);
+  }
+
+  function refreshAll(){ renderPanel(); draw(); }
+
+  // ---------------- Desenho ----------------
+  function niceStep(){
+    const targetPx = 60;
+    const raw = targetPx / view.scale;
+    const pow = Math.pow(10, Math.floor(Math.log10(raw)));
+    const cands = [1,2,5,10].map(m => m*pow);
+    let step = cands.find(s => s >= raw) || 10*pow;
+    return Math.max(step, 1);   // somente inteiros
+  }
+
+  function drawLabel(text, x, y, color){
+    ctx.font = "600 13px Segoe UI, system-ui, sans-serif";
+    const w = ctx.measureText(text).width;
+    const padX = 5, h = 18;
+    let lx = x, ly = y - h;
+    if (lx + w + padX*2 > cssW) lx = x - w - padX*2 - 16;
+    if (ly < 0) ly = y + 4;
+    // fundo branco translúcido
+    ctx.fillStyle = "rgba(255,255,255,.85)";
+    roundRect(lx, ly, w + padX*2, h, 6);
+    ctx.fill();
+    ctx.fillStyle = color;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, lx + padX, ly + h/2 + 0.5);
+  }
+
+  function roundRect(x,y,w,h,r){
+    ctx.beginPath();
+    ctx.moveTo(x+r,y);
+    ctx.arcTo(x+w,y,x+w,y+h,r);
+    ctx.arcTo(x+w,y+h,x,y+h,r);
+    ctx.arcTo(x,y+h,x,y,r);
+    ctx.arcTo(x,y,x+w,y,r);
+    ctx.closePath();
+  }
+
+  function drawArrow(x,y,dir){ // dir: 'right' | 'up'
+    const s = 9;
+    ctx.beginPath();
+    if (dir === "right"){
+      ctx.moveTo(x,y); ctx.lineTo(x-s, y-s/1.6); ctx.lineTo(x-s, y+s/1.6);
+    } else {
+      ctx.moveTo(x,y); ctx.lineTo(x-s/1.6, y+s); ctx.lineTo(x+s/1.6, y+s);
+    }
+    ctx.closePath();
+    ctx.fillStyle = "#000";
+    ctx.fill();
+  }
+
+  const AXIS_W = 3;     // espessura dos eixos = espessura da curva
+  const CURVE_W = 3;
+
+  function draw(){
+    const W = cssW, H = cssH;
+    ctx.clearRect(0,0,W,H);
+
+    const step = niceStep();
+    const left = wx(0), right = wx(W);
+    const top = wy(0), bottom = wy(H);
+
+    // ---- malha quadriculada (cinza bem clara) ----
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = "#e6eaed";
+    ctx.beginPath();
+    for (let x = Math.ceil(left/step)*step; x <= right; x += step){
+      const px = sx(x);
+      ctx.moveTo(px, 0); ctx.lineTo(px, H);
+    }
+    for (let y = Math.ceil(bottom/step)*step; y <= top; y += step){
+      const py = sy(y);
+      ctx.moveTo(0, py); ctx.lineTo(W, py);
+    }
+    ctx.stroke();
+
+    // ---- eixos (pretos, grossos) ----
+    const ox = view.ox, oy = view.oy;
+    ctx.lineWidth = AXIS_W;
+    ctx.strokeStyle = "#000";
+    ctx.beginPath();
+    ctx.moveTo(0, oy); ctx.lineTo(W, oy);   // eixo x
+    ctx.moveTo(ox, 0); ctx.lineTo(ox, H);   // eixo y
+    ctx.stroke();
+    drawArrow(W-1, oy, "right");
+    drawArrow(ox, 1, "up");
+
+    // rótulos dos eixos x / y
+    ctx.fillStyle = "#000";
+    ctx.font = "italic 700 15px Segoe UI, system-ui, sans-serif";
+    ctx.textAlign = "left"; ctx.textBaseline = "top";
+    ctx.fillText("x", W-16, clamp(oy+6, 4, H-20));
+    ctx.fillText("y", clamp(ox+8, 4, W-16), 4);
+
+    // ---- números nos eixos ----
+    ctx.fillStyle = "#455a64";
+    ctx.font = "12px Segoe UI, system-ui, sans-serif";
+    const labelY = clamp(oy, 12, H-4);
+    const labelX = clamp(ox, 20, W-4);
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    for (let x = Math.ceil(left/step)*step; x <= right; x += step){
+      if (Math.abs(x) < 1e-9) continue;
+      ctx.fillText(fmt(x), sx(x), labelY + 4);
+    }
+    ctx.textAlign = "right"; ctx.textBaseline = "middle";
+    for (let y = Math.ceil(bottom/step)*step; y <= top; y += step){
+      if (Math.abs(y) < 1e-9) continue;
+      ctx.fillText(fmt(y), labelX - 6, sy(y));
+    }
+    // origem
+    ctx.textAlign = "right"; ctx.textBaseline = "top";
+    ctx.fillText("0", labelX - 5, labelY + 4);
+
+    // ---- curvas ----
+    fns.forEach(fn => {
+      const col = COLORS[fn.color];
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0,0,W,H); ctx.clip();
+      ctx.beginPath();
+      let started = false;
+      for (let px = 0; px <= W; px += 2){
+        const x = wx(px);
+        const y = fn.a*x*x + fn.b*x + fn.c;
+        const py = sy(y);
+        if (!isFinite(py)) { started = false; continue; }
+        if (!started){ ctx.moveTo(px, py); started = true; }
+        else ctx.lineTo(px, py);
+      }
+      ctx.lineWidth = CURVE_W;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.strokeStyle = col;
+      ctx.stroke();
+      ctx.restore();
+    });
+
+    // ---- pontos críticos (em cima de tudo) ----
+    fns.forEach(fn => {
+      const col = COLORS[fn.color];
+      getPoints(fn).forEach(pt => {
+        const psx = sx(pt.x), psy = sy(pt.y);
+
+        // linhas pontilhadas (cinza escuro) até os eixos
+        ctx.save();
+        ctx.setLineDash([3,4]);
+        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = "#555";
+        ctx.beginPath(); ctx.moveTo(psx, psy); ctx.lineTo(psx, oy); ctx.stroke(); // até eixo x
+        ctx.beginPath(); ctx.moveTo(psx, psy); ctx.lineTo(ox, psy); ctx.stroke(); // até eixo y
+        ctx.restore();
+
+        // marquinhas coloridas onde encontra os eixos
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(psx, oy-5); ctx.lineTo(psx, oy+5); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(ox-5, psy); ctx.lineTo(ox+5, psy); ctx.stroke();
+
+        // ponto grande
+        ctx.beginPath();
+        ctx.arc(psx, psy, 7, 0, Math.PI*2);
+        ctx.fillStyle = col; ctx.fill();
+        ctx.lineWidth = 2.5; ctx.strokeStyle = "#fff"; ctx.stroke();
+
+        // coordenada acompanhando o ponto
+        drawLabel("(" + fmt(pt.x) + " ; " + fmt(pt.y) + ")", psx + 11, psy - 11, col);
+      });
+    });
+  }
+
+  function clamp(v, lo, hi){ return Math.max(lo, Math.min(hi, v)); }
+
+  // ---------------- Interação ----------------
+  function hitTest(px, py){
+    const R = 14;
+    let best = null, bestD = R;
+    fns.forEach((fn, i) => {
+      getPoints(fn).forEach(pt => {
+        const d = Math.hypot(sx(pt.x)-px, sy(pt.y)-py);
+        if (d <= bestD){ bestD = d; best = { fnIndex:i, type:pt.type, partner:pt.partner }; }
+      });
+    });
+    return best;
+  }
+
+  function applyDrag(fn, info, x, y, remodel, anchor){
+    const snap = v => Math.round(v*10)/10;
+    if (info.type === "vertex"){
+      const xv = snap(x), yv = snap(y);
+      if (remodel){
+        // âncora no corte do eixo y -> muda "a" (abre/fecha e inverte a concavidade)
+        const a = clampA((anchor.c - yv) / (xv*xv));   // xv≈0 -> Infinity, clampA limita
+        fn.a = a;
+        fn.b = round1(-2*a*xv);
+        fn.c = round1(yv + a*xv*xv);
+      } else {
+        // arraste normal: translada (mantém o formato / o "a")
+        const a = fn.a;
+        fn.b = round1(-2*a*xv);
+        fn.c = round1(yv + a*xv*xv);
+      }
+    } else if (info.type === "yint"){
+      const yc = snap(y);                  // ponto (0, c)
+      if (remodel){
+        // âncora no vértice -> muda "a" (abre/fecha e inverte a concavidade)
+        const a = clampA((yc - anchor.vy) / (anchor.vx*anchor.vx));
+        fn.a = a;
+        fn.b = round1(-2*a*anchor.vx);
+        fn.c = round1(yc);                 // o ponto vai exatamente p/ onde foi solto
+      } else {
+        fn.c = yc;                         // x fixo em 0: translada na vertical (mantém "a")
+      }
+    } else if (info.type === "root"){
+      const nr = snap(x);                  // y fixo em 0
+      if (remodel){
+        // âncora no vértice -> muda "a" (largura); a outra raiz espelha
+        const dx = nr - anchor.vx;
+        const a = clampA(-anchor.vy / (dx*dx));
+        fn.a = a;
+        fn.b = round1(-2*a*anchor.vx);
+        fn.c = round1(anchor.vy + a*anchor.vx*anchor.vx);
+      } else {
+        const a = fn.a;
+        const other = info.partner;        // mantém "a" e a outra raiz
+        fn.b = round1(-a*(nr + other));
+        fn.c = round1(a*nr*other);
+      }
+    }
+  }
+
+  let drag = null;          // {info} arrastando ponto
+  let pan = null;           // {x,y} arrastando o plano
+
+  function localPos(e){
+    const r = canvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+
+  canvas.addEventListener("pointerdown", e => {
+    const p = localPos(e);
+    const hit = hitTest(p.x, p.y);
+    canvas.setPointerCapture(e.pointerId);
+    if (hit){
+      drag = hit;
+      drag.remodeling = false;
+      drag.anchor = null;
+      canvas.style.cursor = "grabbing";
+    } else {
+      pan = { x:e.clientX, y:e.clientY };
+      canvas.style.cursor = "grabbing";
+    }
+  });
+
+  canvas.addEventListener("pointermove", e => {
+    if (drag){
+      const p = localPos(e);
+      const fn = fns[drag.fnIndex];
+      if (remodelMode || e.shiftKey){
+        // modo "remodelar": fixa a âncora (corte no eixo y + vértice) no início do gesto
+        if (!drag.remodeling){
+          drag.remodeling = true;
+          const vx = -fn.b/(2*fn.a), vy = fn.c - fn.b*fn.b/(4*fn.a);
+          drag.anchor = { c: fn.c, vx: vx, vy: vy };
+        }
+        applyDrag(fn, drag, wx(p.x), wy(p.y), true, drag.anchor);
+      } else {
+        drag.remodeling = false;
+        applyDrag(fn, drag, wx(p.x), wy(p.y), false, null);
+      }
+      updateCard(drag.fnIndex);
+      draw();
+    } else if (pan){
+      view.ox += e.clientX - pan.x;
+      view.oy += e.clientY - pan.y;
+      pan = { x:e.clientX, y:e.clientY };
+      draw();
+    } else {
+      const p = localPos(e);
+      const hit = hitTest(p.x, p.y);
+      canvas.style.cursor = hit
+        ? ((remodelMode || e.shiftKey)
+            ? (hit.type === "root" ? "ew-resize" : "ns-resize")
+            : "pointer")
+        : "grab";
+    }
+  });
+
+  function endPointer(e){
+    drag = null; pan = null;
+    canvas.style.cursor = "grab";
+  }
+  canvas.addEventListener("pointerup", endPointer);
+  canvas.addEventListener("pointercancel", endPointer);
+
+  // zoom com a rolagem do mouse (foco no cursor)
+  canvas.addEventListener("wheel", e => {
+    e.preventDefault();
+    const p = localPos(e);
+    const wxb = wx(p.x), wyb = wy(p.y);
+    const factor = e.deltaY < 0 ? 1.12 : 1/1.12;
+    view.scale = clamp(view.scale * factor, 6, 400);
+    view.ox = p.x - wxb*view.scale;
+    view.oy = p.y + wyb*view.scale;
+    draw();
+  }, { passive:false });
+
+  // ---------------- Botões ----------------
+  addBtn.onclick = () => {
+    if (fns.length >= 3) return;
+    fns.push({ a:1, b:0, c:0, color:unusedColor() });
+    refreshAll();
+  };
+  centerBtn.onclick = () => {
+    view.ox = cssW/2; view.oy = cssH/2; view.scale = 45;
+    draw();
+  };
+  remodelBtn.onclick = () => {
+    remodelMode = !remodelMode;
+    remodelBtn.classList.toggle("active", remodelMode);
+    remodelBtn.setAttribute("aria-pressed", remodelMode ? "true" : "false");
+    remodelBtn.textContent = "↕ Remodelar: " + (remodelMode ? "ligado" : "desligado");
+  };
+
+  // ---------------- Resize ----------------
+  function resize(){
+    const r = wrap.getBoundingClientRect();
+    cssW = r.width; cssH = r.height;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(cssW*dpr);
+    canvas.height = Math.round(cssH*dpr);
+    canvas.style.width = cssW + "px";
+    canvas.style.height = cssH + "px";
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    if (!viewInit){ view.ox = cssW/2; view.oy = cssH/2; viewInit = true; }
+    draw();
+  }
+  window.addEventListener("resize", resize);
+
+  // ---------------- Início ----------------
+  renderPanel();
+  resize();
+})();
+</script>
+</body>
+</html>
